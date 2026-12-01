@@ -128,11 +128,14 @@ function show(r){
 }
 const MODELS=['gemini-flash-latest','gemini-2.5-flash','gemini-2.0-flash'];
 async function gemini(key,prompt){
+ let lastErr=null;
+ for(let round=0;round<2;round++){
+ if(round)await new Promise(r=>setTimeout(r,3000));
  for(const m of MODELS){
   let res;
   try{res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0.3}})})}
   catch(e){throw {net:true}}
-  if(res.status===404)continue;
+  if(res.status===404||res.status===503||res.status===500){lastErr={status:res.status};continue}
   if(!res.ok){let msg='';try{msg=((await res.json()).error||{}).message||''}catch(e){}throw {status:res.status,msg}}
   const d=await res.json();
   const p=(((d.candidates||[])[0]||{}).content||{}).parts;
@@ -140,7 +143,8 @@ async function gemini(key,prompt){
   if(!raw)throw {empty:true,msg:(d.promptFeedback&&d.promptFeedback.blockReason)||''};
   try{return JSON.parse(raw.replace(/```json|```/g,'').trim())}catch(e){throw {parse:true}}
  }
- throw {status:404,msg:'Nenhum modelo do Gemini disponível para esta chave.'};
+ }
+ throw lastErr&&lastErr.status===503?{status:503,msg:''}:{status:404,msg:'Nenhum modelo do Gemini disponível para esta chave.'};
 }
 try{const sk=localStorage.getItem('gk');if(sk){$('k').value=sk;$('kn').textContent='Chave carregada deste navegador.'}}catch(e){}
 $('ks').addEventListener('click',()=>{try{localStorage.setItem('gk',$('k').value.trim());$('kn').textContent='Chave salva neste navegador.'}catch(e){$('kn').textContent='Não foi possível salvar aqui. A chave vale só até fechar a página.'}});
@@ -159,6 +163,7 @@ $('go').addEventListener('click',async()=>{
   if(e&&e.net)t='Sem conexão com o Google. Confira a internet, bloqueadores de anúncios ou se a página está aberta por um link https.';
   else if(e&&e.status===429)t='Limite gratuito atingido. Espere um minuto e tente de novo.';
   else if(e&&(e.status===400||e.status===403))t='O Google recusou a chave. Confira se ela foi copiada inteira, sem espaços, ou crie outra.';
+  else if(e&&e.status===503)t='O Gemini está sobrecarregado agora (instabilidade do Google). Espere alguns segundos e clique em Analisar de novo.';
   else if(e&&e.status)t='Erro '+e.status+' do Google.';
   else if(e&&e.parse)t='A IA respondeu num formato inesperado. Tente de novo.';
   else if(e&&e.empty)t='A IA não devolveu resposta'+(e.msg?' ('+e.msg+')':'')+'. Tente de novo.';
